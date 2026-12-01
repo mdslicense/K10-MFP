@@ -12,7 +12,8 @@ body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,Seg
 header{padding:14px 20px;background:var(--card);border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
 h1{font-size:18px;margin:0}h2{font-size:13px;margin:0 0 8px;text-transform:uppercase;letter-spacing:.04em;color:var(--mute)}
 .layout{display:grid;grid-template-columns:320px 1fr;gap:16px;padding:16px 20px;max-width:1600px;margin:0 auto}
-@media(max-width:900px){.layout{grid-template-columns:1fr}}
+@media(max-width:900px){.layout{grid-template-columns:minmax(0,1fr)}}
+main,aside,.card{min-width:0}
 .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:14px}
 label{display:block;font-size:12px;color:var(--mute);margin-bottom:2px}
 select,input[type=number]{width:100%;font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 8px}
@@ -44,6 +45,42 @@ td input{width:92px;text-align:right;padding:3px 5px}
 .hidden{display:none}
 code{background:var(--bg);padding:1px 5px;border-radius:4px}
 .legend span{display:inline-block;padding:1px 8px;border-radius:4px;margin-right:6px;font-size:12px}
+summary{cursor:pointer;padding:2px 0}
+.dtools{display:flex;gap:8px;align-items:end;flex-wrap:wrap;margin:8px 0}
+.dtools>div{flex:1 1 200px}
+.filebtn{display:inline-block;margin:0}
+.filebtn input{display:none}
+.filebtn span{display:inline-block;border:1px solid var(--brand);color:var(--brand);border-radius:6px;padding:8px 14px;font-weight:600;cursor:pointer;font-size:14px}
+
+/* ---------- mobile ---------- */
+@media(max-width:700px){
+  body{font-size:15px;padding-bottom:84px}
+  header{padding:10px 14px}
+  h1{font-size:16px}
+  header .note{display:none}
+  .layout{padding:10px 12px;gap:6px}
+  .card{padding:12px;margin-bottom:10px}
+  button{min-height:44px}
+  button.chip{min-height:36px;padding:4px 12px}
+  select,input[type=number]{font-size:16px;min-height:42px}
+  .tree{max-height:260px}
+  .tree input[type=checkbox]{width:20px;height:20px;vertical-align:middle}
+  .tree div{padding:5px 0}.tree label{font-size:15px}
+  .kpis{grid-template-columns:1fr 1fr;gap:8px}
+  .kpi .v{font-size:18px}
+  .scroll{max-height:62vh}
+  th,td{padding:6px 7px;font-size:12px}
+  td input{width:88px;font-size:16px;min-height:38px}
+  .hm{display:none}
+  #table th:first-child,#table td:first-child{position:sticky;left:0;background:var(--card);z-index:2;max-width:150px;white-space:normal;box-shadow:1px 0 0 var(--line)}
+  #table th:first-child{z-index:3}
+  #table tr.tot td:first-child{background:var(--hl)}
+  #data td.mo,#data th.mo{position:sticky;left:0;background:var(--card);z-index:2;box-shadow:1px 0 0 var(--line)}
+  #data th.mo{z-index:3}
+  .bar{position:fixed;left:0;right:0;bottom:0;margin:0;padding:8px 12px calc(8px + env(safe-area-inset-bottom));background:var(--card);border-top:1px solid var(--line);z-index:20;flex-wrap:nowrap;gap:8px}
+  .bar button{flex:1}
+  .bar .note{display:none}
+}
 </style>
 </head>
 <body>
@@ -76,9 +113,9 @@ code{background:var(--bg);padding:1px 5px;border-radius:4px}
     <div style="margin-top:6px"><button class="chip sec" id="all">Select all</button><button class="chip sec" id="none">Clear</button></div>
   </div>
 
-  <div class="card">
-    <h2>Measures</h2>
-    <div class="note">
+  <details class="card" id="measures" open>
+    <summary><h2 style="display:inline">Measures &amp; formulas</h2></summary>
+    <div class="note" style="margin-top:8px">
       <b>Order:</b> Beginning Stock · Net Sales · Markdown · Purchase · Ending Stock · Forward Cover · Gross Margin (value and %).<br><br>
       <b>Inputs:</b> Net Sales, Purchase, and Beginning Stock (first month of each class).<br>
       <b>Formulas:</b><br>
@@ -89,15 +126,13 @@ code{background:var(--bg);padding:1px 5px;border-radius:4px}
       Markdown % (of gross sales) and Cost % (of net sales) are assumptions in the data inputs.<br><br>
       <b>Forward Cover (weeks):</b> ending stock is run down against the net sales of the following months; if the stock outlasts the data, the rest is divided by the average daily net sales of the latest 3 months. Weeks = days ÷ 7.
     </div>
-  </div>
+  </details>
 </aside>
 
 <main>
   <div class="bar">
     <button id="calc">Calculate</button>
     <button class="sec" id="export" disabled>Export to Excel</button>
-    <button class="sec" id="csvout">Download data CSV</button>
-    <label style="margin:0"><span class="note">Import data CSV</span> <input type="file" id="csvin" accept=".csv,.txt"></label>
     <span class="note">Ctrl+Enter = Calculate</span>
   </div>
   <div id="stale" class="stale hidden">Selection or data changed. Press <b>Calculate</b> to refresh the results.</div>
@@ -109,8 +144,13 @@ code{background:var(--bg);padding:1px 5px;border-radius:4px}
   </div>
   <div id="empty" class="card note">No results yet. Choose a period and product hierarchy, then press <b>Calculate</b>.</div>
 
-  <details class="card" open>
+  <details class="card" id="datacard" open>
     <summary><b>Data inputs</b> — all metrics per class and month</summary>
+    <div class="dtools">
+      <div><label>Show class</label><select id="dfilter"></select></div>
+      <button class="sec" id="csvout">Download data CSV</button>
+      <label class="filebtn"><span>Import data CSV</span><input type="file" id="csvin" accept=".csv,.txt"></label>
+    </div>
     <p class="legend note"><span style="background:var(--bg);border:1px solid var(--line)">white = input</span><span style="background:var(--calc)">grey = calculated</span>
       Edit Net Sales, Purchase, Beginning Stock (first month) and the two assumptions; the grey metrics update immediately. CSV columns:
       <code>division, department, class, month, net_sales, purchase, beginning_stock, markdown_pct, cost_pct</code>.
@@ -280,22 +320,34 @@ function render(){
   const line=(r,cls)=>`<tr class="${cls||""}"><td>${esc(r.label)}</td>${mc?`<td>${mLabel(r.month)}</td>`:""}${COLS.map(([,k])=>`<td class="${k==="gm"&&r.gm<0?"neg":""}">${cell(r,k)}</td>`).join("")}</tr>`;
   $("table").innerHTML=`<table><thead>${head}</thead><tbody>${last.rows.map(r=>line(r)).join("")}${last.totals.map(r=>line(r,"tot")).join("")}</tbody></table>`;
   $("foot").textContent=`Period ${mLabel(last.months[0])} – ${mLabel(last.months[last.months.length-1])} · ${last.count} class(es) · Rp million · calculated ${wib(last.ts)}.`;
+  if(isMobile())$("results").scrollIntoView({behavior:"smooth",block:"start"});
 }
 $("calc").onclick=calculate;
 addEventListener("keydown",e=>{if(e.ctrlKey&&e.key==="Enter")calculate()});
 
 /* ================= data inputs grid (all metrics) ================= */
+const isMobile=()=>matchMedia("(max-width:700px)").matches;
+let dataFilter=null;
+$("dfilter").onchange=()=>{dataFilter=$("dfilter").value;renderData()};
 function renderData(){
   const inp=(r,f,dis)=>`<td><input type="number" step="any" data-i="${ROWS.indexOf(r)}" data-f="${f}" value="${r[f]??""}" ${dis?"disabled":""}></td>`;
   const calc=(r,k)=>`<td class="c" data-i="${ROWS.indexOf(r)}" data-k="${k}"></td>`;
+  // class filter (on phones default to the first class so the grid stays small)
+  const keys=CL.map(c=>c.key);
+  if(dataFilter==null)dataFilter=isMobile()?keys[0]:"all";
+  if(dataFilter!=="all"&&!keys.includes(dataFilter))dataFilter="all";
+  $("dfilter").innerHTML=`<option value="all">All classes (${CL.length})</option>`+CL.map(c=>`<option value="${esc(c.key)}">${esc(c.div)} › ${esc(c.dept)} › ${esc(c.cls)}</option>`).join("");
+  $("dfilter").value=dataFilter;
   let body="";
-  for(const c of CL)for(const [i,r] of c.rows.entries()){
+  for(const c of CL){ if(dataFilter!=="all"&&c.key!==dataFilter)continue;
+   for(const [i,r] of c.rows.entries()){
     const first=i===0;
-    body+=`<tr><td class="t">${esc(r.div)}</td><td class="t">${esc(r.dept)}</td><td class="t">${esc(r.cls)}</td><td class="t">${mLabel(r.month)}</td>`
+    body+=`<tr><td class="t hm">${esc(r.div)}</td><td class="t hm">${esc(r.dept)}</td><td class="t hm">${esc(r.cls)}</td><td class="t mo">${mLabel(r.month)}</td>`
       +inp(r,"mdp")+inp(r,"cp")
       +(first?inp(r,"beg"):calc(r,"beg"))+inp(r,"net")+calc(r,"md")+inp(r,"purchase")+calc(r,"end")+calc(r,"cover")+calc(r,"gm")+calc(r,"gmp")+`</tr>`;
+   }
   }
-  $("data").innerHTML=`<table><thead><tr><th>Division</th><th>Department</th><th>Class</th><th>Month</th><th>Markdown % of gross</th><th>Cost % of net</th><th>Beginning Stock</th><th>Net Sales</th><th>Markdown</th><th>Purchase</th><th>Ending Stock</th><th>Forward Cover (wks)</th><th>Gross Margin</th><th>GM %</th></tr></thead><tbody>${body}</tbody></table>`;
+  $("data").innerHTML=`<table><thead><tr><th class="hm">Division</th><th class="hm">Department</th><th class="hm">Class</th><th class="mo">Month</th><th>Markdown % of gross</th><th>Cost % of net</th><th>Beginning Stock</th><th>Net Sales</th><th>Markdown</th><th>Purchase</th><th>Ending Stock</th><th>Forward Cover (wks)</th><th>Gross Margin</th><th>GM %</th></tr></thead><tbody>${body}</tbody></table>`;
   $("data").querySelectorAll("input").forEach(i=>i.onchange=()=>{
     ROWS[+i.dataset.i][i.dataset.f]=i.value===""?null:+i.value;
     build();refreshCalc();setDirty();
@@ -332,7 +384,7 @@ $("csvin").onchange=e=>{
       const nr=t.slice(1).map(r=>{const o=Object.fromEntries(h.map((k,i)=>[k,r[i]]));
         return {div:o.division.trim(),dept:o.department.trim(),cls:o.class.trim(),month:o.month.trim().slice(0,7),net:num(o.net_sales),purchase:num(o.purchase),beg:num(o.beginning_stock),mdp:num(o.markdown_pct),cp:num(o.cost_pct)}});
       if(!nr.length||nr.some(r=>!/^\d{4}-\d{2}$/.test(r.month)))throw new Error("no rows, or month not in YYYY-MM format");
-      ROWS=nr;selected.clear();last=null;
+      ROWS=nr;selected.clear();last=null;dataFilter=null;
       $("results").classList.add("hidden");$("empty").classList.remove("hidden");$("export").disabled=true;$("stale").classList.add("hidden");
       build();initCalendar();CL.forEach(c=>selected.add(c.key));renderTree();renderData();
     }catch(err){$("msg").textContent="Import failed: "+err.message;$("msg").classList.remove("hidden")}
@@ -441,6 +493,7 @@ function exportXlsx(){
 $("export").onclick=exportXlsx;
 
 /* ================= init ================= */
+if(isMobile()){$("measures").open=false;$("datacard").open=false}   // keep the phone view short
 build();initCalendar();CL.forEach(c=>selected.add(c.key));renderTree();renderData();
 </script>
 </body>
