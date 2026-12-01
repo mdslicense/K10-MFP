@@ -121,9 +121,9 @@ summary{cursor:pointer;padding:2px 0}
       <b>Formulas:</b><br>
       Markdown = Net Sales × Markdown % ÷ (1 − Markdown %)<br>
       Ending Stock = Beginning + Purchase − Net Sales − Markdown<br>
-      Gross Margin = Net Sales × (1 − Cost %); GM % = GM ÷ Net Sales<br>
+      COGS = Gross Sales × Cost % (cost is fixed at the original price, so markdown lowers margin); Gross Margin = Net Sales − COGS; GM % = GM ÷ Net Sales<br>
       Later months' Beginning Stock = previous month's Ending Stock.<br>
-      Markdown % (of gross sales) and Cost % (of net sales) are assumptions in the data inputs.<br><br>
+      Markdown % (of gross sales) and Cost % (of gross sales, i.e. at original price) are assumptions in the data inputs.<br><br>
       <b>Forward Cover (weeks):</b> ending stock is run down against the net sales of the following months; if the stock outlasts the data, the rest is divided by the average daily net sales of the latest 3 months. Weeks = days ÷ 7.
     </div>
   </details>
@@ -180,7 +180,7 @@ function sampleData(){
     ["Kids","Sets",["Boys Set","Girls Set"]]];
   const out=[];let n=0;
   for(const [div,dept,classes] of H) for(const cls of classes){
-    n++;const base=900+((n*377)%1700),mdr=0.08+((n*13)%15)/100,cr=0.54+((n*7)%9)/100;
+    n++;const base=900+((n*377)%1700),mdr=0.08+((n*13)%15)/100,cr=0.38+((n*7)%9)/100;
     for(let mo=1;mo<=12;mo++){
       const month=`2026-${String(mo).padStart(2,"0")}`;
       const seas=1+0.25*Math.sin((mo-3)/12*2*Math.PI)+(mo===12||mo===3?0.18:0);
@@ -211,7 +211,7 @@ function build(){
     c.rows.forEach((r,i)=>{
       if(beg==null)beg=+r.beg||0;
       const net=+r.net||0,pu=+r.purchase||0,mdp=Math.min(99.9,Math.max(0,+r.mdp||0)),cp=+r.cp||0;
-      const gross=net/(1-mdp/100),md=gross-net,end=beg+pu-net-md,cogs=net*cp/100,gm=net-cogs;
+      const gross=net/(1-mdp/100),md=gross-net,end=beg+pu-net-md,cogs=gross*cp/100,gm=net-cogs;
       c.calc.set(r.month,{row:r,beg,net,md,pu,end,gm,gmp:net?gm/net:null,cogs});
       beg=end;
     });
@@ -347,7 +347,7 @@ function renderData(){
       +(first?inp(r,"beg"):calc(r,"beg"))+inp(r,"net")+calc(r,"md")+inp(r,"purchase")+calc(r,"end")+calc(r,"cover")+calc(r,"gm")+calc(r,"gmp")+`</tr>`;
    }
   }
-  $("data").innerHTML=`<table><thead><tr><th class="hm">Division</th><th class="hm">Department</th><th class="hm">Class</th><th class="mo">Month</th><th>Markdown % of gross</th><th>Cost % of net</th><th>Beginning Stock</th><th>Net Sales</th><th>Markdown</th><th>Purchase</th><th>Ending Stock</th><th>Forward Cover (wks)</th><th>Gross Margin</th><th>GM %</th></tr></thead><tbody>${body}</tbody></table>`;
+  $("data").innerHTML=`<table><thead><tr><th class="hm">Division</th><th class="hm">Department</th><th class="hm">Class</th><th class="mo">Month</th><th>Markdown % of gross</th><th>Cost % of gross</th><th>Beginning Stock</th><th>Net Sales</th><th>Markdown</th><th>Purchase</th><th>Ending Stock</th><th>Forward Cover (wks)</th><th>Gross Margin</th><th>GM %</th></tr></thead><tbody>${body}</tbody></table>`;
   $("data").querySelectorAll("input").forEach(i=>i.onchange=()=>{
     ROWS[+i.dataset.i][i.dataset.f]=i.value===""?null:+i.value;
     build();refreshCalc();setDirty();
@@ -470,11 +470,11 @@ function exportXlsx(){
     ["Calculated",wib(last.ts)],[],
     [mb("Definitions")],
     ["Inputs","Net Sales, Purchase, and Beginning Stock (first month of each class). Everything else is calculated."],
-    ["Assumptions","Markdown % of gross sales and Cost % of net sales, set per class and month in the tool's data inputs"],
+    ["Assumptions","Markdown % of gross sales and Cost % of gross sales (cost at original price), set per class and month in the tool's data inputs"],
     ["Markdown","Net Sales × Markdown % ÷ (1 − Markdown %)"],
     ["Ending Stock","Beginning Stock + Purchase − Net Sales − Markdown (later months' beginning stock = prior month's ending stock)"],
     ["Forward Cover (weeks)","Ending stock run down against the following months' net sales; leftover stock is divided by the latest 3 months' average daily net sales; days ÷ 7"],
-    ["Gross Margin","Net Sales × (1 − Cost %)"],["GM %","Gross Margin ÷ Net Sales"],[],
+    ["COGS","Gross Sales × Cost % (Gross Sales = Net Sales ÷ (1 − Markdown %)), so a deeper markdown reduces margin"],["Gross Margin","Net Sales − COGS"],["GM %","Gross Margin ÷ Net Sales"],[],
     [mb("Hierarchy nodes included")]].concat(last.sel.map(s=>["",s]));
   const W="http://schemas.openxmlformats.org/",R=W+"officeDocument/2006/relationships",X=`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>`;
   const styles=`${X}<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="2"><numFmt numFmtId="164" formatCode="0.0%"/><numFmt numFmtId="165" formatCode="0.0"/></numFmts><fonts count="3"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="4"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF1F4E9E"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE8F0FE"/></patternFill></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="10"><xf/><xf fontId="1" fillId="2" applyFont="1" applyFill="1"><alignment horizontal="center" wrapText="1"/></xf><xf numFmtId="3" applyNumberFormat="1"/><xf numFmtId="164" applyNumberFormat="1"/><xf numFmtId="165" applyNumberFormat="1"/><xf numFmtId="3" fontId="2" fillId="3" applyNumberFormat="1" applyFont="1" applyFill="1"/><xf numFmtId="164" fontId="2" fillId="3" applyNumberFormat="1" applyFont="1" applyFill="1"/><xf fontId="2" fillId="3" applyFont="1" applyFill="1"/><xf numFmtId="165" fontId="2" fillId="3" applyNumberFormat="1" applyFont="1" applyFill="1"/><xf fontId="2" applyFont="1"/></cellXfs></styleSheet>`;
