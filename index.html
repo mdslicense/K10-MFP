@@ -167,7 +167,7 @@ summary{cursor:pointer;padding:2px 0}
     <button class="sec" id="export" disabled>Export to Excel</button>
     <span class="note">Ctrl+Enter = Calculate</span>
   </div>
-  <div id="stale" class="stale hidden">Selection or data changed. Press <b>Calculate</b> to refresh the results.</div>
+  <div id="stale" class="stale hidden">Data inputs changed. Press <b>Calculate</b> to refresh the results.</div>
   <div id="msg" class="msg hidden"></div>
 
   <div id="results" class="hidden">
@@ -292,12 +292,12 @@ function initCalendar(){
   [["Q1","01","03"],["Q2","04","06"],["Q3","07","09"],["Q4","10","12"],["H1","01","06"],["H2","07","12"]].forEach(([n,a,b])=>{
     if(MONTHS.includes(`${yr}-${a}`)&&MONTHS.includes(`${yr}-${b}`))add(`${n} ${yr}`,`${yr}-${a}`,`${yr}-${b}`)});
   $("presets").innerHTML=p.join("");
-  $("presets").querySelectorAll("button").forEach(b=>b.onclick=()=>{$("from").value=b.dataset.a;$("to").value=b.dataset.b;periodInfo();setDirty()});
+  $("presets").querySelectorAll("button").forEach(b=>b.onclick=()=>{$("from").value=b.dataset.a;$("to").value=b.dataset.b;periodInfo();autoCalc()});
   periodInfo();
 }
 function period(){let a=$("from").value,b=$("to").value;if(a>b)[a,b]=[b,a];return MONTHS.filter(m=>m>=a&&m<=b)}
 function periodInfo(){const p=period();$("periodinfo").textContent=p.length?`${mLabel(p[0])} – ${mLabel(p[p.length-1])} · ${p.length} month(s), ${p.reduce((s,m)=>s+dim(m),0)} days`:"No months selected"}
-$("from").onchange=$("to").onchange=()=>{periodInfo();setDirty()};
+$("from").onchange=$("to").onchange=()=>{periodInfo();autoCalc()};
 
 function renderTree(){
   const st=pre=>{const ks=CL.filter(c=>c.key===pre||c.key.startsWith(pre+"|")),n=ks.filter(c=>selected.has(c.key)).length;return n===0?0:n===ks.length?1:2};
@@ -315,13 +315,19 @@ function renderTree(){
     i.indeterminate=i.dataset.ind==="true";
     i.onchange=()=>{const k=i.dataset.k;
       CL.filter(c=>c.key===k||c.key.startsWith(k+"|")).forEach(c=>i.checked?selected.add(c.key):selected.delete(c.key));
-      renderTree();renderData();setDirty()};
+      renderTree();renderData();autoCalc()};
   });
 }
-$("all").onclick=()=>{CL.forEach(c=>selected.add(c.key));renderTree();renderData();setDirty()};
-$("none").onclick=()=>{selected.clear();renderTree();renderData();setDirty()};
-// choosing a time split or report level refreshes the results straight away (no need to press Calculate)
-$("level").onchange=$("split").onchange=()=>{setDirty();quietCalc=true;try{calculate()}finally{quietCalc=false}};
+$("all").onclick=()=>{CL.forEach(c=>selected.add(c.key));renderTree();renderData();autoCalc()};
+$("none").onclick=()=>{selected.clear();renderTree();renderData();autoCalc()};
+// Everything except editing the data inputs refreshes the results straight away; data edits show a "press Calculate" notice.
+function autoCalc(){
+  quietCalc=true;let ok=false;
+  try{ok=calculate()}finally{quietCalc=false}
+  if(!ok){$("results").classList.add("hidden");$("empty").classList.remove("hidden");$("export").disabled=true;last=null;$("stale").classList.add("hidden")}
+  return ok;
+}
+$("level").onchange=$("split").onchange=autoCalc;
 
 /* ================= calculate + render ================= */
 let quietCalc=false;
