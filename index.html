@@ -75,8 +75,9 @@ summary{cursor:pointer;padding:2px 0}
   #table th:first-child,#table td:first-child{position:sticky;left:0;background:var(--card);z-index:2;max-width:150px;white-space:normal;box-shadow:1px 0 0 var(--line)}
   #table th:first-child{z-index:3}
   #table tr.tot td:first-child{background:var(--hl)}
-  #data td.mo,#data th.mo{position:sticky;left:0;background:var(--card);z-index:2;box-shadow:1px 0 0 var(--line)}
-  #data th.mo{z-index:3}
+  #data td.cl,#data th.cl{position:sticky;left:0;width:92px;min-width:92px;max-width:92px;white-space:normal;background:var(--card);z-index:2}
+  #data td.mo,#data th.mo{position:sticky;left:92px;background:var(--card);z-index:2;box-shadow:1px 0 0 var(--line)}
+  #data th.cl,#data th.mo{z-index:3}
   .bar{position:fixed;left:0;right:0;bottom:0;margin:0;padding:8px 12px calc(8px + env(safe-area-inset-bottom));background:var(--card);border-top:1px solid var(--line);z-index:20;flex-wrap:nowrap;gap:8px}
   .bar button{flex:1}
   .bar .note{display:none}
@@ -147,7 +148,7 @@ summary{cursor:pointer;padding:2px 0}
   <details class="card" id="datacard" open>
     <summary><b>Data inputs</b> — all metrics per class and month</summary>
     <div class="dtools">
-      <div><label>Show class</label><select id="dfilter"></select></div>
+      <div class="note" id="dinfo" style="align-self:center"></div>
       <button class="sec" id="csvout">Download data CSV</button>
       <label class="filebtn"><span>Import data CSV</span><input type="file" id="csvin" accept=".csv,.txt"></label>
     </div>
@@ -283,11 +284,11 @@ function renderTree(){
     i.indeterminate=i.dataset.ind==="true";
     i.onchange=()=>{const k=i.dataset.k;
       CL.filter(c=>c.key===k||c.key.startsWith(k+"|")).forEach(c=>i.checked?selected.add(c.key):selected.delete(c.key));
-      renderTree();setDirty()};
+      renderTree();renderData();setDirty()};
   });
 }
-$("all").onclick=()=>{CL.forEach(c=>selected.add(c.key));renderTree();setDirty()};
-$("none").onclick=()=>{selected.clear();renderTree();setDirty()};
+$("all").onclick=()=>{CL.forEach(c=>selected.add(c.key));renderTree();renderData();setDirty()};
+$("none").onclick=()=>{selected.clear();renderTree();renderData();setDirty()};
 $("level").onchange=$("split").onchange=setDirty;
 
 /* ================= calculate + render ================= */
@@ -327,27 +328,23 @@ addEventListener("keydown",e=>{if(e.ctrlKey&&e.key==="Enter")calculate()});
 
 /* ================= data inputs grid (all metrics) ================= */
 const isMobile=()=>matchMedia("(max-width:700px)").matches;
-let dataFilter=null;
-$("dfilter").onchange=()=>{dataFilter=$("dfilter").value;renderData()};
 function renderData(){
   const inp=(r,f,dis)=>`<td><input type="number" step="any" data-i="${ROWS.indexOf(r)}" data-f="${f}" value="${r[f]??""}" ${dis?"disabled":""}></td>`;
   const calc=(r,k)=>`<td class="c" data-i="${ROWS.indexOf(r)}" data-k="${k}"></td>`;
-  // class filter (on phones default to the first class so the grid stays small)
-  const keys=CL.map(c=>c.key);
-  if(dataFilter==null)dataFilter=isMobile()?keys[0]:"all";
-  if(dataFilter!=="all"&&!keys.includes(dataFilter))dataFilter="all";
-  $("dfilter").innerHTML=`<option value="all">All classes (${CL.length})</option>`+CL.map(c=>`<option value="${esc(c.key)}">${esc(c.div)} › ${esc(c.dept)} › ${esc(c.cls)}</option>`).join("");
-  $("dfilter").value=dataFilter;
+  // the grid follows the Product hierarchy selection: only ticked classes are shown
+  const shown=CL.filter(c=>selected.has(c.key));
+  $("dinfo").textContent=`Showing ${shown.length} of ${CL.length} classes (from Product hierarchy)`;
   let body="";
-  for(const c of CL){ if(dataFilter!=="all"&&c.key!==dataFilter)continue;
+  for(const c of shown){
    for(const [i,r] of c.rows.entries()){
     const first=i===0;
-    body+=`<tr><td class="t hm">${esc(r.div)}</td><td class="t hm">${esc(r.dept)}</td><td class="t hm">${esc(r.cls)}</td><td class="t mo">${mLabel(r.month)}</td>`
+    body+=`<tr><td class="t hm">${esc(r.div)}</td><td class="t hm">${esc(r.dept)}</td><td class="t cl">${esc(r.cls)}</td><td class="t mo">${mLabel(r.month)}</td>`
       +inp(r,"mdp")+inp(r,"cp")
       +(first?inp(r,"beg"):calc(r,"beg"))+inp(r,"net")+calc(r,"md")+inp(r,"purchase")+calc(r,"end")+calc(r,"cover")+calc(r,"gm")+calc(r,"gmp")+`</tr>`;
    }
   }
-  $("data").innerHTML=`<table><thead><tr><th class="hm">Division</th><th class="hm">Department</th><th class="hm">Class</th><th class="mo">Month</th><th>Markdown % of gross</th><th>Cost % of gross</th><th>Beginning Stock</th><th>Net Sales</th><th>Markdown</th><th>Purchase</th><th>Ending Stock</th><th>Forward Cover (wks)</th><th>Gross Margin</th><th>GM %</th></tr></thead><tbody>${body}</tbody></table>`;
+  if(!shown.length){$("data").innerHTML='<p class="note">Select at least one Division, Department or Class in the Product hierarchy to see its data here.</p>';return}
+  $("data").innerHTML=`<table><thead><tr><th class="hm">Division</th><th class="hm">Department</th><th class="cl">Class</th><th class="mo">Month</th><th>Markdown % of gross</th><th>Cost % of gross</th><th>Beginning Stock</th><th>Net Sales</th><th>Markdown</th><th>Purchase</th><th>Ending Stock</th><th>Forward Cover (wks)</th><th>Gross Margin</th><th>GM %</th></tr></thead><tbody>${body}</tbody></table>`;
   $("data").querySelectorAll("input").forEach(i=>i.onchange=()=>{
     ROWS[+i.dataset.i][i.dataset.f]=i.value===""?null:+i.value;
     build();refreshCalc();setDirty();
@@ -384,7 +381,7 @@ $("csvin").onchange=e=>{
       const nr=t.slice(1).map(r=>{const o=Object.fromEntries(h.map((k,i)=>[k,r[i]]));
         return {div:o.division.trim(),dept:o.department.trim(),cls:o.class.trim(),month:o.month.trim().slice(0,7),net:num(o.net_sales),purchase:num(o.purchase),beg:num(o.beginning_stock),mdp:num(o.markdown_pct),cp:num(o.cost_pct)}});
       if(!nr.length||nr.some(r=>!/^\d{4}-\d{2}$/.test(r.month)))throw new Error("no rows, or month not in YYYY-MM format");
-      ROWS=nr;selected.clear();last=null;dataFilter=null;
+      ROWS=nr;selected.clear();last=null;
       $("results").classList.add("hidden");$("empty").classList.remove("hidden");$("export").disabled=true;$("stale").classList.add("hidden");
       build();initCalendar();CL.forEach(c=>selected.add(c.key));renderTree();renderData();
     }catch(err){$("msg").textContent="Import failed: "+err.message;$("msg").classList.remove("hidden")}
