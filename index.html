@@ -147,7 +147,7 @@ summary{cursor:pointer;padding:2px 0}
       Ending Stock = Beginning + Purchase − Net Sales − Markdown<br>
       COGS = Gross Sales × Cost % (cost is fixed at the original price, so markdown lowers margin); Gross Margin = Net Sales − COGS; GM % = GM ÷ Net Sales<br>
       Later months' Beginning Stock = previous month's Ending Stock.<br>
-      Markdown % (of gross sales) is set in the data inputs. Cost % (of gross sales, at original price) is a background assumption used for COGS; it is kept in the data and CSV but hidden in the grid.<br><br>
+      Markdown % (of gross sales) is set in the data inputs. Cost % (of gross sales, at original price) is a background assumption used for COGS; it is kept in the data and the Excel file but hidden in the grid.<br><br>
       <b>Forward Cover (weeks):</b> ending stock is run down against the net sales of the following months; if the stock outlasts the data, the rest is divided by the average daily net sales of the latest 3 months. Weeks = days ÷ 7.
     </div>
   </details>
@@ -172,12 +172,13 @@ summary{cursor:pointer;padding:2px 0}
     <summary><b>Data inputs</b> — all metrics per class and month</summary>
     <div class="dtools">
       <div class="note" id="dinfo" style="align-self:center"></div>
-      <button class="sec" id="csvout">Download data CSV</button>
-      <label class="filebtn"><span>Import data CSV</span><input type="file" id="csvin" accept=".csv,.txt"></label>
+      <button class="sec" id="xlsxout">Download data (Excel)</button>
+      <label class="filebtn"><span>Import data (Excel)</span><input type="file" id="xlsxin" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"></label>
     </div>
+    <div class="note" id="importmsg"></div>
     <p class="legend note"><span style="background:var(--bg);border:1px solid var(--line)">white = input</span><span style="background:var(--calc)">grey = calculated</span>
-      Edit Net Sales, Purchase, Beginning Stock (first month) and the two assumptions; the grey metrics update immediately. CSV columns:
-      <code>division, department, class, month, net_sales, purchase, beginning_stock, markdown_pct, cost_pct</code>.
+      Edit Net Sales, Purchase, Beginning Stock (first month) and the two assumptions; the grey metrics update immediately. Excel columns (use <b>Download data (Excel)</b> for a template):
+      <code>Division, Department, Class, Month, Net Sales, Purchase, Beginning Stock, Markdown %, Cost %</code>.
       Sample data is illustrative.</p>
     <div class="scroll" id="data"></div>
   </details>
@@ -384,38 +385,151 @@ function refreshCalc(){
   });
 }
 
-/* ================= csv ================= */
-function parseCSV(text){
-  const rows=[];let cur=[],f="",q=false;
-  for(let i=0;i<text.length;i++){const c=text[i];
-    if(q){if(c=='"'){if(text[i+1]=='"'){f+='"';i++}else q=false}else f+=c}
-    else if(c=='"')q=true;else if(c==","){cur.push(f);f=""}
-    else if(c=="\n"||c=="\r"){if(c=="\r"&&text[i+1]=="\n")i++;cur.push(f);f="";if(cur.some(x=>x!==""))rows.push(cur);cur=[]}
-    else f+=c}
-  cur.push(f);if(cur.some(x=>x!==""))rows.push(cur);return rows;
+/* ================= excel (.xlsx) import and data download ================= */
+const XMLDECL='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
+const STYLES_XML=`${XMLDECL}<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="2"><numFmt numFmtId="164" formatCode="0.0%"/><numFmt numFmtId="165" formatCode="0.0"/></numFmts><fonts count="3"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="4"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF1F4E9E"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE8F0FE"/></patternFill></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="10"><xf/><xf fontId="1" fillId="2" applyFont="1" applyFill="1"><alignment horizontal="center" wrapText="1"/></xf><xf numFmtId="3" applyNumberFormat="1"/><xf numFmtId="164" applyNumberFormat="1"/><xf numFmtId="165" applyNumberFormat="1"/><xf numFmtId="3" fontId="2" fillId="3" applyNumberFormat="1" applyFont="1" applyFill="1"/><xf numFmtId="164" fontId="2" fillId="3" applyNumberFormat="1" applyFont="1" applyFill="1"/><xf fontId="2" fillId="3" applyFont="1" applyFill="1"/><xf numFmtId="165" fontId="2" fillId="3" applyNumberFormat="1" applyFont="1" applyFill="1"/><xf fontId="2" applyFont="1"/></cellXfs></styleSheet>`;
+const utf8=b=>new TextDecoder("utf-8").decode(b);
+/* minimal zip reader: stored and deflate entries (browser DecompressionStream) */
+async function readZip(buf){
+  const u=new Uint8Array(buf),dv=new DataView(buf);
+  let e=u.length-22;while(e>=0&&dv.getUint32(e,true)!==0x06054b50)e--;
+  if(e<0)throw new Error("this is not a valid Excel .xlsx file");
+  const n=dv.getUint16(e+10,true);let p=dv.getUint32(e+16,true);const files={};
+  for(let i=0;i<n;i++){
+    if(dv.getUint32(p,true)!==0x02014b50)throw new Error("the Excel file is damaged");
+    const method=dv.getUint16(p+10,true),csize=dv.getUint32(p+20,true),nl=dv.getUint16(p+28,true),xl=dv.getUint16(p+30,true),cl=dv.getUint16(p+32,true),lo=dv.getUint32(p+42,true);
+    const name=utf8(u.subarray(p+46,p+46+nl));
+    const lnl=dv.getUint16(lo+26,true),lxl=dv.getUint16(lo+28,true),st=lo+30+lnl+lxl;
+    files[name]={method,data:u.subarray(st,st+csize)};
+    p+=46+nl+xl+cl;
+  }
+  return files;
 }
-$("csvin").onchange=e=>{
-  const file=e.target.files[0];if(!file)return;const rd=new FileReader();
-  rd.onload=()=>{
-    try{
-      const t=parseCSV(rd.result),h=t[0].map(x=>x.trim().toLowerCase().replace(/\s+/g,"_"));
-      const need=["division","department","class","month","net_sales","purchase"];
-      if(need.some(n=>!h.includes(n)))throw new Error("missing columns: "+need.filter(n=>!h.includes(n)).join(", "));
-      const num=v=>v==null||String(v).trim()===""?null:Number(String(v).replace(/[^\d.-]/g,""));
-      const nr=t.slice(1).map(r=>{const o=Object.fromEntries(h.map((k,i)=>[k,r[i]]));
-        return {div:o.division.trim(),dept:o.department.trim(),cls:o.class.trim(),month:o.month.trim().slice(0,7),net:num(o.net_sales),purchase:num(o.purchase),beg:num(o.beginning_stock),mdp:num(o.markdown_pct),cp:num(o.cost_pct)}});
-      if(!nr.length||nr.some(r=>!/^\d{4}-\d{2}$/.test(r.month)))throw new Error("no rows, or month not in YYYY-MM format");
-      ROWS=nr;selected.clear();last=null;
-      $("results").classList.add("hidden");$("empty").classList.remove("hidden");$("export").disabled=true;$("stale").classList.add("hidden");
-      build();initCalendar();CL.forEach(c=>selected.add(c.key));renderTree();renderData();
-    }catch(err){$("msg").textContent="Import failed: "+err.message;$("msg").classList.remove("hidden")}
-  };rd.readAsText(file);
+async function zipText(f){
+  if(f.method===0)return utf8(f.data);
+  if(f.method!==8)throw new Error("unsupported compression in the Excel file");
+  if(typeof DecompressionStream==="undefined")throw new Error("this browser cannot read .xlsx files; please update your browser");
+  return await new Response(new Blob([f.data]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).text();
+}
+const colIndex=ref=>{let n=0;for(const ch of ref.replace(/[^A-Za-z]/g,"").toUpperCase())n=n*26+ch.charCodeAt(0)-64;return n-1};
+/* returns the data sheet as an array of rows: the sheet named "Data" if there is one, else the first sheet that has a Division header */
+async function readXlsx(buf){
+  const z=await readZip(buf),get=async n=>z[n]?await zipText(z[n]):null;
+  const parse=t=>new DOMParser().parseFromString(t,"application/xml");
+  const wb=await get("xl/workbook.xml");if(!wb)throw new Error("this is not an Excel .xlsx file");
+  const sheets=[...parse(wb).getElementsByTagName("sheet")];if(!sheets.length)throw new Error("the workbook has no sheets");
+  const relXml=await get("xl/_rels/workbook.xml.rels");
+  const rels=[...parse(relXml).getElementsByTagName("Relationship")];
+  const ss=await get("xl/sharedStrings.xml");
+  const strings=ss?[...parse(ss).getElementsByTagName("si")].map(si=>[...si.getElementsByTagName("t")].map(t=>t.textContent).join("")):[];
+  const readSheet=async sh=>{
+    const rid=sh.getAttribute("r:id")||sh.getAttributeNS("http://schemas.openxmlformats.org/officeDocument/2006/relationships","id");
+    const rel=rels.find(r=>r.getAttribute("Id")===rid);if(!rel)return [];
+    let path=rel.getAttribute("Target");path=path.startsWith("/")?path.slice(1):"xl/"+path;
+    const sx=await get(path);if(!sx)return [];
+    const grid=[];
+    for(const row of parse(sx).getElementsByTagName("row")){
+      const r=[];
+      for(const c of row.getElementsByTagName("c")){
+        const t=c.getAttribute("t"),vEl=c.getElementsByTagName("v")[0],v=vEl?vEl.textContent:null;let val=null;
+        if(t==="s")val=strings[+v]??null;
+        else if(t==="inlineStr")val=[...c.getElementsByTagName("t")].map(x=>x.textContent).join("");
+        else if(t==="str"||t==="e")val=v;
+        else if(t==="b")val=v==="1";
+        else if(v!=null&&v!=="")val=Number(v);
+        r[colIndex(c.getAttribute("r")||"A1")]=val;
+      }
+      grid.push(r);
+    }
+    return grid;
+  };
+  const hasHeader=g=>g.slice(0,15).some(r=>r&&r.some(c=>norm(c)==="division"));
+  const ordered=[...sheets.filter(s=>/^data$/i.test(s.getAttribute("name")||"")),...sheets.filter(s=>!/^data$/i.test(s.getAttribute("name")||""))];
+  let first=null;
+  for(const sh of ordered){const g=await readSheet(sh);if(first==null)first=g;if(hasHeader(g))return g}
+  return first||[];
+}
+const norm=s=>String(s??"").toLowerCase().replace(/[^a-z0-9]+/g,"_").replace(/^_+|_+$/g,"");
+function monthKey(v){
+  if(v==null||v==="")return null;
+  if(typeof v==="number"&&v>20000&&v<80000){const d=new Date(Math.round((v-25569)*864e5));return `${d.getUTCFullYear()}-${String(d.getUTCMonth()+1).padStart(2,"0")}`}
+  const s=String(v).trim();let m;
+  if((m=s.match(/^(\d{4})[-\/](\d{1,2})/)))return `${m[1]}-${m[2].padStart(2,"0")}`;
+  if((m=s.match(/^([A-Za-z]{3})[A-Za-z]*\.?[\s-]+(\d{4})$/))){const i=MON.findIndex(x=>x.toLowerCase()===m[1].toLowerCase());if(i>=0)return `${m[2]}-${String(i+1).padStart(2,"0")}`}
+  if((m=s.match(/^(\d{1,2})[\/-](\d{4})$/)))return `${m[2]}-${m[1].padStart(2,"0")}`;
+  return null;
+}
+const toNum=v=>v==null||v===""?null:typeof v==="number"?v:(isFinite(Number(String(v).replace(/[^\d.-]/g,"")))&&String(v).replace(/[^\d.-]/g,"")!==""?Number(String(v).replace(/[^\d.-]/g,"")):null);
+/* turns the sheet grid into data rows; throws an Error with a readable message */
+function gridToRows(grid){
+  const hi=grid.slice(0,15).findIndex(r=>r&&r.some(c=>norm(c)==="division"));
+  if(hi<0)throw new Error('could not find the header row. The first columns should be: Division, Department, Class, Month, Net Sales, Purchase, Beginning Stock, Markdown %, Cost %');
+  const H=grid[hi].map(norm),find=ps=>H.findIndex(h=>h&&ps.some(p=>h===p||h.startsWith(p)));
+  const col={div:find(["division"]),dept:find(["department","dept"]),cls:find(["class"]),month:find(["month","period"]),net:find(["net_sales"]),pu:find(["purchase"]),beg:find(["beginning_stock","beg_stock"]),mdp:find(["markdown"]),cp:find(["cost"])};
+  const need=[["div","Division"],["dept","Department"],["cls","Class"],["month","Month"],["net","Net Sales"],["pu","Purchase"]].filter(([k])=>col[k]<0).map(x=>x[1]);
+  if(need.length)throw new Error("missing column(s): "+need.join(", "));
+  const pct=v=>{const n=toNum(v);return n!=null&&n>0&&n<1?Math.round(n*1e6)/1e4:n}; // 0.2 (formatted 20%) -> 20
+  const out=[];
+  for(let i=hi+1;i<grid.length;i++){
+    const r=grid[i]||[];if(!r.some(c=>c!=null&&String(c).trim()!==""))continue;
+    const line=i+1,txt=k=>String(r[col[k]]??"").trim();
+    if(!txt("div")||!txt("dept")||!txt("cls"))throw new Error(`row ${line}: Division, Department and Class are required`);
+    const month=monthKey(r[col.month]);if(!month)throw new Error(`row ${line}: Month "${r[col.month]??""}" not recognised (use e.g. 2026-01 or Jan 2026)`);
+    const net=toNum(r[col.net]),pu=toNum(r[col.pu]);
+    if(net==null||pu==null)throw new Error(`row ${line}: Net Sales and Purchase must be numbers`);
+    out.push({div:txt("div"),dept:txt("dept"),cls:txt("cls"),month,net,purchase:pu,beg:col.beg<0?null:toNum(r[col.beg]),mdp:col.mdp<0?null:pct(r[col.mdp]),cp:col.cp<0?null:pct(r[col.cp])});
+  }
+  if(!out.length)throw new Error("no data rows found below the header");
+  const seen=new Set();
+  for(const r of out){const k=[r.div,r.dept,r.cls,r.month].join("|");if(seen.has(k))throw new Error(`duplicate row for ${r.div} › ${r.dept} › ${r.cls}, ${mLabel(r.month)}`);seen.add(k)}
+  return out;
+}
+function loadRows(nr){
+  ROWS=nr;selected.clear();last=null;
+  $("results").classList.add("hidden");$("empty").classList.remove("hidden");$("export").disabled=true;$("stale").classList.add("hidden");
+  build();initCalendar();CL.forEach(c=>selected.add(c.key));renderTree();renderData();
+}
+$("xlsxin").onchange=async e=>{
+  const file=e.target.files[0];e.target.value="";if(!file)return;
+  $("msg").classList.add("hidden");$("importmsg").textContent="Reading "+file.name+"…";
+  try{
+    if(!/\.xlsx$/i.test(file.name))throw new Error("please choose an Excel .xlsx file (use Download data Excel for a template)");
+    const nr=gridToRows(await readXlsx(await file.arrayBuffer()));
+    loadRows(nr);
+    $("importmsg").textContent=`Imported ${nr.length} rows · ${CL.length} classes · ${mLabel(MONTHS[0])} – ${mLabel(MONTHS[MONTHS.length-1])} from ${file.name}.`;
+  }catch(err){
+    $("importmsg").textContent="";$("msg").textContent="Import failed: "+err.message;$("msg").classList.remove("hidden");
+    $("msg").scrollIntoView({block:"nearest"});
+  }
 };
-$("csvout").onclick=()=>{
-  const cols=["division","department","class","month","net_sales","purchase","beginning_stock","markdown_pct","cost_pct"];
-  const q=v=>v==null?"":/[",\n]/.test(v)?'"'+String(v).replace(/"/g,'""')+'"':v;
-  const csv=[cols.join(",")].concat(ROWS.map(r=>[r.div,r.dept,r.cls,r.month,r.net,r.purchase,r.beg,r.mdp,r.cp].map(q).join(","))).join("\r\n");
-  download(new Blob([csv],{type:"text/csv"}),"merch-data.csv");
+function buildXlsx(sheets){
+  const W="http://schemas.openxmlformats.org/",R=W+"officeDocument/2006/relationships",ws="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml";
+  return zip([
+    {name:"[Content_Types].xml",data:`${XMLDECL}<Types xmlns="${W}package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>${sheets.map((s,i)=>`<Override PartName="/xl/worksheets/sheet${i+1}.xml" ContentType="${ws}"/>`).join("")}<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`},
+    {name:"_rels/.rels",data:`${XMLDECL}<Relationships xmlns="${W}package/2006/relationships"><Relationship Id="rId1" Type="${R}/officeDocument" Target="xl/workbook.xml"/></Relationships>`},
+    {name:"xl/workbook.xml",data:`${XMLDECL}<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="${R}"><sheets>${sheets.map((s,i)=>`<sheet name="${xe(s.name)}" sheetId="${i+1}" r:id="rId${i+1}"/>`).join("")}</sheets></workbook>`},
+    {name:"xl/_rels/workbook.xml.rels",data:`${XMLDECL}<Relationships xmlns="${W}package/2006/relationships">${sheets.map((s,i)=>`<Relationship Id="rId${i+1}" Type="${R}/worksheet" Target="worksheets/sheet${i+1}.xml"/>`).join("")}<Relationship Id="rId${sheets.length+1}" Type="${R}/styles" Target="styles.xml"/></Relationships>`},
+    {name:"xl/styles.xml",data:STYLES_XML},
+    ...sheets.map((s,i)=>({name:`xl/worksheets/sheet${i+1}.xml`,data:sheetXml(s.rows,s.widths,s.freeze||0)}))
+  ]);
+}
+$("xlsxout").onclick=()=>{
+  const H=["Division","Department","Class","Month","Net Sales","Purchase","Beginning Stock","Markdown %","Cost %"];
+  const rows=[H.map(h=>({t:"s",v:h,s:1}))];
+  const N=(v,s)=>v==null?null:{v,s};
+  for(const c of CL)for(const [i,r] of c.rows.entries())
+    rows.push([r.div,r.dept,r.cls,r.month,N(r.net,2),N(r.purchase,2),i===0?N(r.beg,2):null,N(r.mdp,4),N(r.cp,4)]);
+  const help=[[{t:"s",v:"How to use this file",s:9}],[],
+    ["Sheet","Fill the 'Data' sheet, then use 'Import data Excel' in the Merchandising Financial Tool."],
+    ["Division / Department / Class","Product hierarchy. One row per class per month."],
+    ["Month","Text like 2026-01 or Jan 2026, or a real Excel date."],
+    ["Net Sales, Purchase","Inputs, in Rp million."],
+    ["Beginning Stock","Only the first month of each class (Rp million). Later months roll forward automatically."],
+    ["Markdown %","Markdown as % of gross sales, e.g. 20 (or 20%)."],
+    ["Cost %","Cost as % of gross sales at original price, e.g. 40 (or 40%). Used in the background for COGS and gross margin."],
+    ["Calculated by the tool","Markdown, Ending Stock, Forward Cover, Gross Margin and GM % are not needed in this file."]];
+  download(buildXlsx([{name:"Data",rows,widths:[16,18,18,10,14,14,16,13,10],freeze:1},{name:"Instructions",rows:help,widths:[30,100]}]),
+    `merch-data_${MONTHS[0]}_${MONTHS[MONTHS.length-1]}.xlsx`);
 };
 function download(blob,name){const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();a.remove()}
 
@@ -498,7 +612,7 @@ function exportXlsx(){
     ["COGS","Gross Sales × Cost % (Gross Sales = Net Sales ÷ (1 − Markdown %)), so a deeper markdown reduces margin"],["Gross Margin","Net Sales − COGS"],["GM %","Gross Margin ÷ Net Sales"],[],
     [mb("Hierarchy nodes included")]].concat(last.sel.map(s=>["",s]));
   const W="http://schemas.openxmlformats.org/",R=W+"officeDocument/2006/relationships",X=`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>`;
-  const styles=`${X}<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="2"><numFmt numFmtId="164" formatCode="0.0%"/><numFmt numFmtId="165" formatCode="0.0"/></numFmts><fonts count="3"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="4"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF1F4E9E"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE8F0FE"/></patternFill></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="10"><xf/><xf fontId="1" fillId="2" applyFont="1" applyFill="1"><alignment horizontal="center" wrapText="1"/></xf><xf numFmtId="3" applyNumberFormat="1"/><xf numFmtId="164" applyNumberFormat="1"/><xf numFmtId="165" applyNumberFormat="1"/><xf numFmtId="3" fontId="2" fillId="3" applyNumberFormat="1" applyFont="1" applyFill="1"/><xf numFmtId="164" fontId="2" fillId="3" applyNumberFormat="1" applyFont="1" applyFill="1"/><xf fontId="2" fillId="3" applyFont="1" applyFill="1"/><xf numFmtId="165" fontId="2" fillId="3" applyNumberFormat="1" applyFont="1" applyFill="1"/><xf fontId="2" applyFont="1"/></cellXfs></styleSheet>`;
+  const styles=STYLES_XML;
   const ws="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml";
   const files=[
     {name:"[Content_Types].xml",data:`${X}<Types xmlns="${W}package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="${ws}"/><Override PartName="/xl/worksheets/sheet2.xml" ContentType="${ws}"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`},
