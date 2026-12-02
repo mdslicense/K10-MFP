@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Merchandising Financial Tool v1.5</title>
 <style>
-:root{--bg:#f4f6f9;--card:#fff;--ink:#1b2430;--mute:#667085;--line:#e2e6ec;--brand:#0b5fff;--bad:#c4320a;--warn:#b54708;--warnbg:#fffaeb;--hl:#eef4ff;--calc:#f1f3f6}
-@media (prefers-color-scheme:dark){:root{--bg:#0f141b;--card:#171d27;--ink:#e8ecf2;--mute:#93a0b5;--line:#2a3340;--brand:#6ea0ff;--bad:#ff8a65;--warn:#f5b660;--warnbg:#2b2417;--hl:#1b2638;--calc:#1f2733}}
+:root{--bg:#f4f6f9;--card:#fff;--ink:#1b2430;--mute:#667085;--line:#e2e6ec;--brand:#0b5fff;--bad:#c4320a;--warn:#b54708;--warnbg:#fffaeb;--hl:#eef4ff;--calc:#f1f3f6;--yel:#fff1a8;--yelin:#fffbd6;--yelbd:#e0c200;--badbg:#fde7e3}
+@media (prefers-color-scheme:dark){:root{--bg:#0f141b;--card:#171d27;--ink:#e8ecf2;--mute:#93a0b5;--line:#2a3340;--brand:#6ea0ff;--bad:#ff8a65;--warn:#f5b660;--warnbg:#2b2417;--hl:#1b2638;--calc:#1f2733;--yel:#4d4413;--yelin:#5f5418;--yelbd:#a68f14;--badbg:#4a201b}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,Segoe UI,sans-serif}
 header{position:sticky;top:0;z-index:25;padding:14px 20px;background:var(--card);border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
@@ -43,6 +43,14 @@ td input{width:92px;text-align:right;padding:3px 5px}
 .stale,.msg{background:var(--warnbg);color:var(--warn);padding:8px 12px;border-radius:8px;margin-bottom:12px}
 .note{font-size:12px;color:var(--mute)}
 .neg{color:var(--bad)}
+td.in{background:var(--yel)}
+td.in input{background:var(--yelin);border-color:var(--yelbd)}
+th.inh{background:var(--yel)!important;color:var(--ink)}
+td.bad,td.c.bad,td.in.bad{background:var(--badbg);color:var(--bad);font-weight:700}
+td.in.bad input{color:var(--bad);border-color:var(--bad);font-weight:700}
+.kpi.bad{border-color:var(--bad);background:var(--badbg)}.kpi.bad .v{color:var(--bad)}
+.alertbox{background:var(--badbg);color:var(--bad);border:1px solid var(--bad);border-radius:8px;padding:8px 12px;margin-bottom:12px;font-size:13px}
+.alertbox ul{margin:4px 0 0 18px;padding:0}.alertbox li{margin:2px 0}
 .bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
 .hidden{display:none}
 code{background:var(--bg);padding:1px 5px;border-radius:4px}
@@ -163,6 +171,7 @@ summary{cursor:pointer;padding:2px 0}
   <div id="msg" class="msg hidden"></div>
 
   <div id="results" class="hidden">
+    <div id="ralert"></div>
     <div class="kpis" id="kpis"></div>
     <div class="card"><div class="scroll" id="table"></div><p class="note" id="foot"></p></div>
   </div>
@@ -176,10 +185,11 @@ summary{cursor:pointer;padding:2px 0}
       <label class="filebtn"><span>Import data (Excel)</span><input type="file" id="xlsxin" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"></label>
     </div>
     <div class="note" id="importmsg"></div>
-    <p class="legend note"><span style="background:var(--bg);border:1px solid var(--line)">white = input</span><span style="background:var(--calc)">grey = calculated</span>
+    <p class="legend note"><span style="background:var(--yel);border:1px solid var(--yelbd)">yellow = input (you can edit)</span><span style="background:var(--calc)">grey = calculated</span><span style="background:var(--badbg);color:var(--bad)">red = negative</span>
       Edit Net Sales, Purchase, Beginning Stock (first month) and the two assumptions; the grey metrics update immediately. Excel columns (use <b>Download data (Excel)</b> for a template):
       <code>Division, Department, Class, Month, Net Sales, Purchase, Beginning Stock, Markdown %, Cost %</code>.
       Sample data is illustrative.</p>
+    <div id="dalert"></div>
     <div class="scroll" id="data"></div>
   </details>
 </main>
@@ -337,13 +347,26 @@ function calculate(){
 }
 const COLS=[["Beginning Stock","beg"],["Net Sales","net"],["Markdown","md"],["Purchase","pu"],["Ending Stock","end"],["Forward Cover (wks)","cover"],["Gross Margin","gm"],["GM %","gmp"]];
 const cell=(r,k)=>k==="gmp"?fmtPct(r.gmp):k==="cover"?fmt1(r.cover):fmt(r[k]);
+/* ---- negative-result alerts ---- */
+const NEG_MEASURES=[["beg","Beginning Stock"],["net","Net Sales"],["md","Markdown"],["pu","Purchase"],["end","Ending Stock"],["gm","Gross Margin"]];
+const isNeg=v=>typeof v==="number"&&v<-0.005;
+const negIssues=items=>{const o=[];for(const r of items)for(const [k,l] of NEG_MEASURES)if(isNeg(r[k]))o.push({measure:l,who:r.label,month:r.month,value:r[k]});return o};
+function alertHtml(issues,where){
+  if(!issues.length)return "";
+  const by=new Map();for(const i of issues){if(!by.has(i.measure))by.set(i.measure,[]);by.get(i.measure).push(i)}
+  const li=[...by].map(([m,a])=>{
+    const shown=a.slice(0,4).map(i=>`${esc(i.who)}${i.month?" ("+mLabel(i.month)+")":""}: ${fmt(i.value)}`).join("; ");
+    return `<li><b>${esc(m)}</b> is negative in ${a.length} place${a.length>1?"s":""} — ${shown}${a.length>4?`; +${a.length-4} more`:""}</li>`}).join("");
+  return `<div class="alertbox" role="alert"><b>⚠ Negative result${issues.length>1?"s":""} found ${where}</b><ul>${li}</ul></div>`;
+}
 function render(){
   $("stale").classList.add("hidden");$("empty").classList.add("hidden");$("results").classList.remove("hidden");$("export").disabled=false;
   const t=last.totals.length===1?last.totals[0]:metrics(CL.filter(c=>selected.has(c.key)),last.months);
-  $("kpis").innerHTML=COLS.map(([l,k])=>`<div class="kpi"><div class="v">${cell(t,k)}</div><div class="l">${l.replace(" (wks)"," (weeks)")}</div></div>`).join("");
+  $("ralert").innerHTML=alertHtml(negIssues([...last.rows,...last.totals]),"in the results");
+  $("kpis").innerHTML=COLS.map(([l,k])=>`<div class="kpi${isNeg(t[k])?" bad":""}"><div class="v">${cell(t,k)}</div><div class="l">${l.replace(" (wks)"," (weeks)")}</div></div>`).join("");
   const mc=last.split==="month";
   const head=`<tr><th>${last.level==="div"?"Division":last.level==="dept"?"Division › Department":"Division › Dept › Class"}</th>${mc?"<th>Month</th>":""}${COLS.map(c=>`<th>${c[0]}</th>`).join("")}</tr>`;
-  const line=(r,cls)=>`<tr class="${cls||""}"><td>${esc(r.label)}</td>${mc?`<td>${mLabel(r.month)}</td>`:""}${COLS.map(([,k])=>`<td class="${k==="gm"&&r.gm<0?"neg":""}">${cell(r,k)}</td>`).join("")}</tr>`;
+  const line=(r,cls)=>`<tr class="${cls||""}"><td>${esc(r.label)}</td>${mc?`<td>${mLabel(r.month)}</td>`:""}${COLS.map(([,k])=>`<td class="${isNeg(r[k])?"bad":""}">${cell(r,k)}</td>`).join("")}</tr>`;
   $("table").innerHTML=`<table><thead>${head}</thead><tbody>${last.rows.map(r=>line(r)).join("")}${last.totals.map(r=>line(r,"tot")).join("")}</tbody></table>`;
   $("foot").textContent=`Period ${mLabel(last.months[0])} – ${mLabel(last.months[last.months.length-1])} · ${last.count} class(es) · Rp million · calculated ${wib(last.ts)}.`;
   if(isMobile()&&!quietCalc)$("results").scrollIntoView({behavior:"smooth",block:"start"});
@@ -354,7 +377,7 @@ addEventListener("keydown",e=>{if(e.ctrlKey&&e.key==="Enter")calculate()});
 /* ================= data inputs grid (all metrics) ================= */
 const isMobile=()=>matchMedia("(max-width:700px)").matches;
 function renderData(){
-  const inp=(r,f,dis)=>`<td><input type="number" step="any" data-i="${ROWS.indexOf(r)}" data-f="${f}" value="${r[f]??""}" ${dis?"disabled":""}></td>`;
+  const inp=(r,f,dis)=>`<td class="in"><input type="number" step="any" data-i="${ROWS.indexOf(r)}" data-f="${f}" value="${r[f]??""}" ${dis?"disabled":""}></td>`;
   const calc=(r,k)=>`<td class="c" data-i="${ROWS.indexOf(r)}" data-k="${k}"></td>`;
   // the grid follows the Product hierarchy selection: only ticked classes are shown
   const shown=CL.filter(c=>selected.has(c.key));
@@ -364,12 +387,12 @@ function renderData(){
    for(const [i,r] of c.rows.entries()){
     const first=i===0;
     body+=`<tr><td class="t hm">${esc(r.div)}</td><td class="t hm">${esc(r.dept)}</td><td class="t cl">${esc(r.cls)}</td><td class="t mo">${mLabel(r.month)}</td>`
-      +(first?inp(r,"beg"):calc(r,"beg"))+inp(r,"mdp")+inp(r,"cp").replace("<td>","<td class=\"hid\">")
+      +(first?inp(r,"beg"):calc(r,"beg"))+inp(r,"mdp")+inp(r,"cp").replace("<td class=\"in\">","<td class=\"in hid\">")
       +inp(r,"net")+calc(r,"md")+inp(r,"purchase")+calc(r,"end")+calc(r,"cover")+calc(r,"gm")+calc(r,"gmp")+`</tr>`;
    }
   }
   if(!shown.length){$("data").innerHTML='<p class="note">Select at least one Division, Department or Class in the Product hierarchy to see its data here.</p>';return}
-  $("data").innerHTML=`<table><thead><tr><th class="hm">Division</th><th class="hm">Department</th><th class="cl">Class</th><th class="mo">Month</th><th>Beginning Stock</th><th>Markdown %</th><th class="hid">Cost % of gross</th><th>Net Sales</th><th>Markdown</th><th>Purchase</th><th>Ending Stock</th><th>Forward Cover (wks)</th><th>Gross Margin</th><th>GM %</th></tr></thead><tbody>${body}</tbody></table>`;
+  $("data").innerHTML=`<table><thead><tr><th class="hm">Division</th><th class="hm">Department</th><th class="cl">Class</th><th class="mo">Month</th><th class="inh">Beginning Stock</th><th class="inh">Markdown %</th><th class="hid">Cost % of gross</th><th class="inh">Net Sales</th><th>Markdown</th><th class="inh">Purchase</th><th>Ending Stock</th><th>Forward Cover (wks)</th><th>Gross Margin</th><th>GM %</th></tr></thead><tbody>${body}</tbody></table>`;
   $("data").querySelectorAll("input").forEach(i=>i.onchange=()=>{
     ROWS[+i.dataset.i][i.dataset.f]=i.value===""?null:+i.value;
     build();refreshCalc();setDirty();
@@ -382,7 +405,18 @@ function refreshCalc(){
   $("data").querySelectorAll("td.c").forEach(td=>{
     const k=byRow.get(+td.dataset.i);if(!k)return;
     const key=td.dataset.k;td.textContent=cell(k,key==="cover"?"cover":key);
+    td.classList.toggle("bad",isNeg(k[key]));          // gmp is negative exactly when gm is
   });
+  // negative typed inputs (net sales, purchase, beginning stock) are flagged too
+  $("data").querySelectorAll("td.in input").forEach(i=>{
+    const v=i.value===""?null:+i.value,f=i.dataset.f;
+    i.parentElement.classList.toggle("bad",(f==="net"||f==="purchase"||f==="beg"||f==="mdp"||f==="cp")&&isNeg(v));
+  });
+  // alert for the classes currently shown in the grid (class-month level)
+  const items=[];
+  for(const c of CL){if(!selected.has(c.key))continue;
+    for(const [m,k] of c.calc)items.push({label:`${c.div} › ${c.dept} › ${c.cls}`,month:m,...k});}
+  $("dalert").innerHTML=alertHtml(negIssues(items),"in the data for the selected classes");
 }
 
 /* ================= excel (.xlsx) import and data download ================= */
@@ -655,10 +689,11 @@ function summaryParts(){
     rows:[...last.rows,...last.totals]};
 }
 const rowLine=(r,mc)=>`${r.label}${mc?" "+mLabel(r.month):""}: Beg ${fmt(r.beg)} | Net ${fmt(r.net)} | Markdown ${fmt(r.md)} | Purchase ${fmt(r.pu)} | End ${fmt(r.end)} | Cover ${fmt1(r.cover)} wks | GM ${fmt(r.gm)} (${fmtPct(r.gmp)})`;
+const negLine=()=>{const is=negIssues(summaryParts().rows);if(!is.length)return [];const by={};is.forEach(i=>by[i.measure]=(by[i.measure]||0)+1);return ["WARNING - negative results: "+Object.entries(by).map(([m,n])=>`${m} (${n})`).join(", ")]};
 function emailText(maxLen){
   const p=summaryParts(),nl="\r\n";
   const head=[TOOL,p.sub,"",
-    "TOTAL: "+COLS.map(([l,k])=>`${l.replace(" (wks)","")} ${cell(p.t,k)}${k==="cover"?" wks":""}`).join(" | "),"",
+    "TOTAL: "+COLS.map(([l,k])=>`${l.replace(" (wks)","")} ${cell(p.t,k)}${k==="cover"?" wks":""}`).join(" | "),...negLine(),"",
     `By ${levelName()}:`];
   let out=head.join(nl),shown=0;
   const lines=p.rows.map(r=>"- "+rowLine(r,p.mc));
@@ -675,7 +710,7 @@ function emailHtml(){
   const kRows=[];for(let i=0;i<kp.length;i+=4)kRows.push(`<tr>${kp.slice(i,i+4).join("")}</tr>`);
   const head=`<tr style="background:#1F4E9E;color:#fff"><th style="padding:6px 10px;text-align:left">${esc(levelName())}</th>${p.mc?'<th style="padding:6px 10px">Month</th>':""}${COLS.map(c=>`<th style="padding:6px 10px;text-align:right">${esc(c[0])}</th>`).join("")}</tr>`;
   const body=p.rows.map(r=>{const tot=r.label==="TOTAL";return `<tr style="${tot?"background:#E8F0FE;font-weight:700":""}"><td style="padding:6px 10px;border-bottom:1px solid #e2e6ec;text-align:left">${esc(r.label)}</td>${p.mc?`<td style="${td}">${mLabel(r.month)}</td>`:""}${COLS.map(([,k])=>`<td style="${td}">${esc(cell(r,k))}</td>`).join("")}</tr>`}).join("");
-  return `<div style="font-family:Segoe UI,Arial,sans-serif;color:#1b2430;font-size:13px"><h2 style="margin:0 0 4px">${esc(TOOL)}</h2><div style="color:#667085;margin-bottom:12px">${esc(p.sub)}</div><table cellspacing="0" cellpadding="0" style="border-collapse:collapse;margin-bottom:14px">${kRows.join("")}</table><table cellspacing="0" cellpadding="0" style="border-collapse:collapse;width:100%">${head}${body}</table></div>`;
+  return `<div style="font-family:Segoe UI,Arial,sans-serif;color:#1b2430;font-size:13px"><h2 style="margin:0 0 4px">${esc(TOOL)}</h2><div style="color:#667085;margin-bottom:12px">${esc(p.sub)}</div>${negLine().map(w=>`<div style="background:#fde7e3;color:#c4320a;border:1px solid #c4320a;padding:8px 12px;margin-bottom:12px;border-radius:6px;font-weight:600">⚠ ${esc(w)}</div>`).join("")}<table cellspacing="0" cellpadding="0" style="border-collapse:collapse;margin-bottom:14px">${kRows.join("")}</table><table cellspacing="0" cellpadding="0" style="border-collapse:collapse;width:100%">${head}${body}</table></div>`;
 }
 const b64=s=>{const b=new TextEncoder().encode(s);let x="";b.forEach(c=>x+=String.fromCharCode(c));return btoa(x)};
 const wrap76=s=>s.replace(/(.{76})/g,"$1\r\n");
