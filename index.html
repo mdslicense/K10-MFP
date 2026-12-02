@@ -46,6 +46,7 @@ td input{width:92px;text-align:right;padding:3px 5px}
 code{background:var(--bg);padding:1px 5px;border-radius:4px}
 .legend span{display:inline-block;padding:1px 8px;border-radius:4px;margin-right:6px;font-size:12px}
 summary{cursor:pointer;padding:2px 0}
+.hid{display:none}
 .dtools{display:flex;gap:8px;align-items:end;flex-wrap:wrap;margin:8px 0}
 .dtools>div{flex:1 1 200px}
 .filebtn{display:inline-block;margin:0}
@@ -124,7 +125,7 @@ summary{cursor:pointer;padding:2px 0}
       Ending Stock = Beginning + Purchase − Net Sales − Markdown<br>
       COGS = Gross Sales × Cost % (cost is fixed at the original price, so markdown lowers margin); Gross Margin = Net Sales − COGS; GM % = GM ÷ Net Sales<br>
       Later months' Beginning Stock = previous month's Ending Stock.<br>
-      Markdown % (of gross sales) and Cost % (of gross sales, i.e. at original price) are assumptions in the data inputs.<br><br>
+      Markdown % (of gross sales) is set in the data inputs. Cost % (of gross sales, at original price) is a background assumption used for COGS; it is kept in the data and CSV but hidden in the grid.<br><br>
       <b>Forward Cover (weeks):</b> ending stock is run down against the net sales of the following months; if the stock outlasts the data, the rest is divided by the average daily net sales of the latest 3 months. Weeks = days ÷ 7.
     </div>
   </details>
@@ -339,12 +340,12 @@ function renderData(){
    for(const [i,r] of c.rows.entries()){
     const first=i===0;
     body+=`<tr><td class="t hm">${esc(r.div)}</td><td class="t hm">${esc(r.dept)}</td><td class="t cl">${esc(r.cls)}</td><td class="t mo">${mLabel(r.month)}</td>`
-      +inp(r,"mdp")+inp(r,"cp")
-      +(first?inp(r,"beg"):calc(r,"beg"))+inp(r,"net")+calc(r,"md")+inp(r,"purchase")+calc(r,"end")+calc(r,"cover")+calc(r,"gm")+calc(r,"gmp")+`</tr>`;
+      +(first?inp(r,"beg"):calc(r,"beg"))+inp(r,"mdp")+inp(r,"cp").replace("<td>","<td class=\"hid\">")
+      +inp(r,"net")+calc(r,"md")+inp(r,"purchase")+calc(r,"end")+calc(r,"cover")+calc(r,"gm")+calc(r,"gmp")+`</tr>`;
    }
   }
   if(!shown.length){$("data").innerHTML='<p class="note">Select at least one Division, Department or Class in the Product hierarchy to see its data here.</p>';return}
-  $("data").innerHTML=`<table><thead><tr><th class="hm">Division</th><th class="hm">Department</th><th class="cl">Class</th><th class="mo">Month</th><th>Markdown % of gross</th><th>Cost % of gross</th><th>Beginning Stock</th><th>Net Sales</th><th>Markdown</th><th>Purchase</th><th>Ending Stock</th><th>Forward Cover (wks)</th><th>Gross Margin</th><th>GM %</th></tr></thead><tbody>${body}</tbody></table>`;
+  $("data").innerHTML=`<table><thead><tr><th class="hm">Division</th><th class="hm">Department</th><th class="cl">Class</th><th class="mo">Month</th><th>Beginning Stock</th><th>Markdown %</th><th class="hid">Cost % of gross</th><th>Net Sales</th><th>Markdown</th><th>Purchase</th><th>Ending Stock</th><th>Forward Cover (wks)</th><th>Gross Margin</th><th>GM %</th></tr></thead><tbody>${body}</tbody></table>`;
   $("data").querySelectorAll("input").forEach(i=>i.onchange=()=>{
     ROWS[+i.dataset.i][i.dataset.f]=i.value===""?null:+i.value;
     build();refreshCalc();setDirty();
