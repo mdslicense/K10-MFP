@@ -47,6 +47,8 @@ code{background:var(--bg);padding:1px 5px;border-radius:4px}
 .legend span{display:inline-block;padding:1px 8px;border-radius:4px;margin-right:6px;font-size:12px}
 summary{cursor:pointer;padding:2px 0}
 .hid{display:none}
+.ebar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:6px}
+#mailmsg{min-height:1.2em;margin-bottom:6px}
 .dtools{display:flex;gap:8px;align-items:end;flex-wrap:wrap;margin:8px 0}
 .dtools>div{flex:1 1 200px}
 .filebtn{display:inline-block;margin:0}
@@ -143,6 +145,19 @@ summary{cursor:pointer;padding:2px 0}
   <div id="results" class="hidden">
     <div class="kpis" id="kpis"></div>
     <div class="card"><div class="scroll" id="table"></div><p class="note" id="foot"></p></div>
+    <div class="card" id="emailcard">
+      <h2>Email this summary</h2>
+      <div class="dtools">
+        <div><label for="mailaddr">Send to</label><input type="email" id="mailaddr" placeholder="name@company.com" autocomplete="email" inputmode="email"></div>
+      </div>
+      <div class="ebar">
+        <button id="mailopen">Open email draft</button>
+        <button class="sec" id="maileml">Download formatted email (.eml)</button>
+        <button class="sec" id="mailcopy">Copy formatted summary</button>
+      </div>
+      <div id="mailmsg" class="note"></div>
+      <p class="note">A web page cannot send mail by itself. <b>Open email draft</b> fills your mail app (Outlook, Gmail, Mail) with the summary as text and you press Send. <b>.eml</b> opens as a ready-to-send draft with the dashboard table formatted. <b>Copy</b> puts the formatted table on your clipboard to paste into any email.</p>
+    </div>
   </div>
   <div id="empty" class="card note">No results yet. Choose a period and product hierarchy, then press <b>Calculate</b>.</div>
 
@@ -489,6 +504,79 @@ function exportXlsx(){
   download(zip(files),`merch-financials_${last.months[0]}_${last.months[last.months.length-1]}_${wib(last.ts).slice(0,10)}.xlsx`);
 }
 $("export").onclick=exportXlsx;
+
+/* ================= email summary ================= */
+const TOOL="Merchandising Financial Tool v1.5";
+try{$("mailaddr").value=localStorage.getItem("mfp_email")||""}catch(e){}
+$("mailaddr").onchange=()=>{try{localStorage.setItem("mfp_email",$("mailaddr").value.trim())}catch(e){}};
+const levelName=()=>last.level==="div"?"Division":last.level==="dept"?"Division › Department":"Division › Department › Class";
+function summaryParts(){
+  const mc=last.split==="month";
+  const t=last.totals.length===1?last.totals[0]:metrics(CL.filter(c=>selected.has(c.key)),last.months);
+  const per=`${mLabel(last.months[0])} – ${mLabel(last.months[last.months.length-1])}`;
+  return {mc,t,per,
+    subject:`${TOOL} – Summary ${per}`,
+    sub:`Period ${per} · ${last.count} class(es) · Rp million · calculated ${wib(last.ts)}`,
+    rows:[...last.rows,...last.totals]};
+}
+const rowLine=(r,mc)=>`${r.label}${mc?" "+mLabel(r.month):""}: Beg ${fmt(r.beg)} | Net ${fmt(r.net)} | Markdown ${fmt(r.md)} | Purchase ${fmt(r.pu)} | End ${fmt(r.end)} | Cover ${fmt1(r.cover)} wks | GM ${fmt(r.gm)} (${fmtPct(r.gmp)})`;
+function emailText(maxLen){
+  const p=summaryParts(),nl="\r\n";
+  const head=[TOOL,p.sub,"",
+    "TOTAL: "+COLS.map(([l,k])=>`${l.replace(" (wks)","")} ${cell(p.t,k)}${k==="cover"?" wks":""}`).join(" | "),"",
+    `By ${levelName()}:`];
+  let out=head.join(nl),shown=0;
+  const lines=p.rows.map(r=>"- "+rowLine(r,p.mc));
+  for(const ln of lines){
+    if(maxLen&&(out+nl+ln).length>maxLen-80)break;
+    out+=nl+ln;shown++;
+  }
+  if(shown<lines.length)out+=nl+`... ${lines.length-shown} more row(s) not shown. Use Export to Excel or the formatted .eml for the full table.`;
+  return out;
+}
+function emailHtml(){
+  const p=summaryParts(),td="padding:6px 10px;border-bottom:1px solid #e2e6ec;text-align:right;white-space:nowrap";
+  const kp=COLS.map(([l,k])=>`<td style="padding:8px 12px;border:1px solid #e2e6ec;text-align:center"><div style="font-size:18px;font-weight:700">${esc(cell(p.t,k))}</div><div style="font-size:11px;color:#667085">${esc(l)}</div></td>`);
+  const kRows=[];for(let i=0;i<kp.length;i+=4)kRows.push(`<tr>${kp.slice(i,i+4).join("")}</tr>`);
+  const head=`<tr style="background:#1F4E9E;color:#fff"><th style="padding:6px 10px;text-align:left">${esc(levelName())}</th>${p.mc?'<th style="padding:6px 10px">Month</th>':""}${COLS.map(c=>`<th style="padding:6px 10px;text-align:right">${esc(c[0])}</th>`).join("")}</tr>`;
+  const body=p.rows.map(r=>{const tot=r.label==="TOTAL";return `<tr style="${tot?"background:#E8F0FE;font-weight:700":""}"><td style="padding:6px 10px;border-bottom:1px solid #e2e6ec;text-align:left">${esc(r.label)}</td>${p.mc?`<td style="${td}">${mLabel(r.month)}</td>`:""}${COLS.map(([,k])=>`<td style="${td}">${esc(cell(r,k))}</td>`).join("")}</tr>`}).join("");
+  return `<div style="font-family:Segoe UI,Arial,sans-serif;color:#1b2430;font-size:13px"><h2 style="margin:0 0 4px">${esc(TOOL)}</h2><div style="color:#667085;margin-bottom:12px">${esc(p.sub)}</div><table cellspacing="0" cellpadding="0" style="border-collapse:collapse;margin-bottom:14px">${kRows.join("")}</table><table cellspacing="0" cellpadding="0" style="border-collapse:collapse;width:100%">${head}${body}</table></div>`;
+}
+const b64=s=>{const b=new TextEncoder().encode(s);let x="";b.forEach(c=>x+=String.fromCharCode(c));return btoa(x)};
+const wrap76=s=>s.replace(/(.{76})/g,"$1\r\n");
+function buildEml(to){
+  const p=summaryParts(),bd="mfp_"+Math.random().toString(36).slice(2);
+  return ["X-Unsent: 1",to?`To: ${to}`:"To: ",`Subject: =?UTF-8?B?${b64(p.subject)}?=`,"MIME-Version: 1.0",
+    `Content-Type: multipart/alternative; boundary="${bd}"`,"",
+    `--${bd}`,'Content-Type: text/plain; charset="UTF-8"',"Content-Transfer-Encoding: base64","",wrap76(b64(emailText())),
+    `--${bd}`,'Content-Type: text/html; charset="UTF-8"',"Content-Transfer-Encoding: base64","",wrap76(b64(emailHtml())),
+    `--${bd}--`,""].join("\r\n");
+}
+function mailtoUrl(to){
+  const subj=summaryParts().subject;
+  let max=1900,url;
+  do{url=`mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(subj)}&body=${encodeURIComponent(emailText(max))}`;max-=150}
+  while(url.length>2000&&max>400);
+  return url;
+}
+function mailAddr(required){
+  const a=$("mailaddr").value.trim();
+  if(required&&!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(a)){$("mailmsg").textContent="Enter a valid email address first.";$("mailaddr").focus();return null}
+  $("mailmsg").textContent="";return a;
+}
+$("mailopen").onclick=()=>{if(!last)return;const a=mailAddr(true);if(a==null)return;
+  try{localStorage.setItem("mfp_email",a)}catch(e){}
+  $("mailmsg").textContent="Opening your mail app… if nothing opens, use the .eml download or Copy instead.";
+  location.href=mailtoUrl(a)};
+$("maileml").onclick=()=>{if(!last)return;const a=mailAddr(false);if(a==null)return;
+  download(new Blob([buildEml(a)],{type:"message/rfc822"}),`merch-summary_${last.months[0]}_${last.months[last.months.length-1]}.eml`);
+  $("mailmsg").textContent="Downloaded. Open the .eml file; it opens as an unsent draft in Outlook / Mail. Check the recipient, then press Send."};
+$("mailcopy").onclick=async()=>{if(!last)return;
+  const html=emailHtml(),text=emailText();
+  try{await navigator.clipboard.write([new ClipboardItem({"text/html":new Blob([html],{type:"text/html"}),"text/plain":new Blob([text],{type:"text/plain"})})]);
+    $("mailmsg").textContent="Copied. Paste it into the body of a new email."}
+  catch(e){try{await navigator.clipboard.writeText(text);$("mailmsg").textContent="Copied as plain text (formatted copy isn't allowed in this browser)."}
+    catch(e2){$("mailmsg").textContent="Copy was blocked by the browser. Use the .eml download instead."}}};
 
 /* ================= init ================= */
 if(isMobile()){$("measures").open=false;$("datacard").open=false}   // keep the phone view short
