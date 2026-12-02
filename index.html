@@ -320,7 +320,8 @@ function renderTree(){
 }
 $("all").onclick=()=>{CL.forEach(c=>selected.add(c.key));renderTree();renderData();setDirty()};
 $("none").onclick=()=>{selected.clear();renderTree();renderData();setDirty()};
-$("level").onchange=$("split").onchange=setDirty;
+// choosing a time split or report level refreshes the results straight away (no need to press Calculate)
+$("level").onchange=$("split").onchange=()=>{setDirty();quietCalc=true;try{calculate()}finally{quietCalc=false}};
 
 /* ================= calculate + render ================= */
 let quietCalc=false;
