@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Merch Financial Tool</title>
+<title>Merchandising Financial Tool v1.5</title>
 <style>
 :root{--bg:#f4f6f9;--card:#fff;--ink:#1b2430;--mute:#667085;--line:#e2e6ec;--brand:#0b5fff;--bad:#c4320a;--warn:#b54708;--warnbg:#fffaeb;--hl:#eef4ff;--calc:#f1f3f6}
 @media (prefers-color-scheme:dark){:root{--bg:#0f141b;--card:#171d27;--ink:#e8ecf2;--mute:#93a0b5;--line:#2a3340;--brand:#6ea0ff;--bad:#ff8a65;--warn:#f5b660;--warnbg:#2b2417;--hl:#1b2638;--calc:#1f2733}}
@@ -87,7 +87,7 @@ summary{cursor:pointer;padding:2px 0}
 </head>
 <body>
 <header>
-  <h1>Merchandising Financial Tool <span class="note">· amounts in Rp million</span></h1>
+  <h1>Merchandising Financial Tool v1.5 <span class="note">· amounts in Rp million</span></h1>
   <div class="note">Select period and hierarchy → Calculate → Export to Excel</div>
 </header>
 
@@ -458,7 +458,7 @@ function exportXlsx(){
     data.push(row);
   });
   const mb=(x)=>({t:"s",v:x,s:9});
-  const P=[[mb("Merchandising Financial Tool – export")],[],
+  const P=[[mb("Merchandising Financial Tool v1.5 – export")],[],
     ["Period",`${mLabel(last.months[0])} – ${mLabel(last.months[last.months.length-1])}`],
     ["Months in period",last.months.length],
     ["Report level",last.level==="div"?"Division":last.level==="dept"?"Department":"Class"],
