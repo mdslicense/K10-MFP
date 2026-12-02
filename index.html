@@ -9,7 +9,9 @@
 @media (prefers-color-scheme:dark){:root{--bg:#0f141b;--card:#171d27;--ink:#e8ecf2;--mute:#93a0b5;--line:#2a3340;--brand:#6ea0ff;--bad:#ff8a65;--warn:#f5b660;--warnbg:#2b2417;--hl:#1b2638;--calc:#1f2733}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,Segoe UI,sans-serif}
-header{padding:14px 20px;background:var(--card);border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+header{position:sticky;top:0;z-index:25;padding:14px 20px;background:var(--card);border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.hright{display:flex;align-items:center;gap:12px;margin-left:auto}
+.mailpanel{position:absolute;right:20px;top:calc(100% + 6px);width:min(430px,calc(100vw - 24px));background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;box-shadow:0 10px 30px #0004}
 h1{font-size:18px;margin:0}h2{font-size:13px;margin:0 0 8px;text-transform:uppercase;letter-spacing:.04em;color:var(--mute)}
 .layout{display:grid;grid-template-columns:320px 1fr;gap:16px;padding:16px 20px;max-width:1600px;margin:0 auto}
 @media(max-width:900px){.layout{grid-template-columns:minmax(0,1fr)}}
@@ -60,7 +62,9 @@ summary{cursor:pointer;padding:2px 0}
   body{font-size:15px;padding-bottom:84px}
   header{padding:10px 14px}
   h1{font-size:16px}
-  header .note{display:none}
+  .hnote{display:none}
+  header h1 span{display:none}
+  .mailpanel{left:12px;right:12px;width:auto}
   .layout{padding:10px 12px;gap:6px}
   .card{padding:12px;margin-bottom:10px}
   button{min-height:44px}
@@ -90,7 +94,23 @@ summary{cursor:pointer;padding:2px 0}
 <body>
 <header>
   <h1>Merchandising Financial Tool v1.5 <span class="note">· amounts in Rp million</span></h1>
-  <div class="note">Select period and hierarchy → Calculate → Export to Excel</div>
+  <div class="hright">
+    <span class="note hnote">Select period and hierarchy → Calculate → Export to Excel</span>
+    <button class="sec" id="mailtoggle" aria-expanded="false" aria-controls="mailpanel">✉ Email summary</button>
+  </div>
+  <div class="mailpanel hidden" id="mailpanel" role="dialog" aria-label="Email summary">
+    <h2>Email this summary</h2>
+    <div class="dtools">
+      <div><label for="mailaddr">Send to</label><input type="email" id="mailaddr" placeholder="name@company.com" autocomplete="email" inputmode="email"></div>
+    </div>
+    <div class="ebar">
+      <button id="mailopen">Open email draft</button>
+      <button class="sec" id="maileml">Download formatted email (.eml)</button>
+      <button class="sec" id="mailcopy">Copy formatted summary</button>
+    </div>
+    <div id="mailmsg" class="note"></div>
+    <p class="note" style="margin-bottom:0">Uses the current selection and recalculates first. A web page cannot send mail by itself: <b>Open email draft</b> fills your mail app and you press Send; the <b>.eml</b> opens as an unsent draft with the formatted table; <b>Copy</b> puts the formatted table on your clipboard.</p>
+  </div>
 </header>
 
 <div class="layout">
@@ -145,19 +165,6 @@ summary{cursor:pointer;padding:2px 0}
   <div id="results" class="hidden">
     <div class="kpis" id="kpis"></div>
     <div class="card"><div class="scroll" id="table"></div><p class="note" id="foot"></p></div>
-    <div class="card" id="emailcard">
-      <h2>Email this summary</h2>
-      <div class="dtools">
-        <div><label for="mailaddr">Send to</label><input type="email" id="mailaddr" placeholder="name@company.com" autocomplete="email" inputmode="email"></div>
-      </div>
-      <div class="ebar">
-        <button id="mailopen">Open email draft</button>
-        <button class="sec" id="maileml">Download formatted email (.eml)</button>
-        <button class="sec" id="mailcopy">Copy formatted summary</button>
-      </div>
-      <div id="mailmsg" class="note"></div>
-      <p class="note">A web page cannot send mail by itself. <b>Open email draft</b> fills your mail app (Outlook, Gmail, Mail) with the summary as text and you press Send. <b>.eml</b> opens as a ready-to-send draft with the dashboard table formatted. <b>Copy</b> puts the formatted table on your clipboard to paste into any email.</p>
-    </div>
   </div>
   <div id="empty" class="card note">No results yet. Choose a period and product hierarchy, then press <b>Calculate</b>.</div>
 
@@ -308,10 +315,11 @@ $("none").onclick=()=>{selected.clear();renderTree();renderData();setDirty()};
 $("level").onchange=$("split").onchange=setDirty;
 
 /* ================= calculate + render ================= */
+let quietCalc=false;
 function calculate(){
   $("msg").classList.add("hidden");
   const months=period(),cls=CL.filter(c=>selected.has(c.key)),level=$("level").value,split=$("split").value;
-  if(!months.length||!cls.length){$("msg").textContent=!months.length?"Select a valid period.":"Select at least one hierarchy node.";$("msg").classList.remove("hidden");return}
+  if(!months.length||!cls.length){$("msg").textContent=!months.length?"Select a valid period.":"Select at least one hierarchy node.";$("msg").classList.remove("hidden");return false}
   const groups=new Map();
   for(const c of cls){
     const g=level==="div"?c.div:level==="dept"?c.div+" › "+c.dept:c.div+" › "+c.dept+" › "+c.cls;
@@ -324,7 +332,7 @@ function calculate(){
   }
   const totals=split==="month"?months.map(m=>({label:"TOTAL",month:m,...metrics(cls,[m])})):[{label:"TOTAL",...metrics(cls,months)}];
   last={rows,totals,months,level,split,count:cls.length,sel:[...groups.keys()],ts:new Date()};
-  render();
+  render();return true
 }
 const COLS=[["Beginning Stock","beg"],["Net Sales","net"],["Markdown","md"],["Purchase","pu"],["Ending Stock","end"],["Forward Cover (wks)","cover"],["Gross Margin","gm"],["GM %","gmp"]];
 const cell=(r,k)=>k==="gmp"?fmtPct(r.gmp):k==="cover"?fmt1(r.cover):fmt(r[k]);
@@ -337,7 +345,7 @@ function render(){
   const line=(r,cls)=>`<tr class="${cls||""}"><td>${esc(r.label)}</td>${mc?`<td>${mLabel(r.month)}</td>`:""}${COLS.map(([,k])=>`<td class="${k==="gm"&&r.gm<0?"neg":""}">${cell(r,k)}</td>`).join("")}</tr>`;
   $("table").innerHTML=`<table><thead>${head}</thead><tbody>${last.rows.map(r=>line(r)).join("")}${last.totals.map(r=>line(r,"tot")).join("")}</tbody></table>`;
   $("foot").textContent=`Period ${mLabel(last.months[0])} – ${mLabel(last.months[last.months.length-1])} · ${last.count} class(es) · Rp million · calculated ${wib(last.ts)}.`;
-  if(isMobile())$("results").scrollIntoView({behavior:"smooth",block:"start"});
+  if(isMobile()&&!quietCalc)$("results").scrollIntoView({behavior:"smooth",block:"start"});
 }
 $("calc").onclick=calculate;
 addEventListener("keydown",e=>{if(e.ctrlKey&&e.key==="Enter")calculate()});
@@ -507,6 +515,19 @@ $("export").onclick=exportXlsx;
 
 /* ================= email summary ================= */
 const TOOL="Merchandising Financial Tool v1.5";
+// top-right email panel: open/close, and always email the freshly calculated current selection
+function setMailPanel(open){
+  $("mailpanel").classList.toggle("hidden",!open);$("mailtoggle").setAttribute("aria-expanded",String(open));
+  if(open)setTimeout(()=>$("mailaddr").focus(),0);
+}
+$("mailtoggle").onclick=e=>{e.stopPropagation();setMailPanel($("mailpanel").classList.contains("hidden"))};
+document.addEventListener("click",e=>{if(!$("mailpanel").classList.contains("hidden")&&!e.target.closest("#mailpanel,#mailtoggle"))setMailPanel(false)});
+addEventListener("keydown",e=>{if(e.key==="Escape")setMailPanel(false)});
+function ensureResults(){
+  quietCalc=true;const ok=calculate();quietCalc=false;
+  if(!ok)$("mailmsg").textContent=($("msg").textContent||"Select a period and at least one hierarchy node first.")+" Close this panel to fix the selection.";
+  return ok;
+}
 try{$("mailaddr").value=localStorage.getItem("mfp_email")||""}catch(e){}
 $("mailaddr").onchange=()=>{try{localStorage.setItem("mfp_email",$("mailaddr").value.trim())}catch(e){}};
 const levelName=()=>last.level==="div"?"Division":last.level==="dept"?"Division › Department":"Division › Department › Class";
@@ -564,14 +585,14 @@ function mailAddr(required){
   if(required&&!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(a)){$("mailmsg").textContent="Enter a valid email address first.";$("mailaddr").focus();return null}
   $("mailmsg").textContent="";return a;
 }
-$("mailopen").onclick=()=>{if(!last)return;const a=mailAddr(true);if(a==null)return;
+$("mailopen").onclick=()=>{if(!ensureResults())return;const a=mailAddr(true);if(a==null)return;
   try{localStorage.setItem("mfp_email",a)}catch(e){}
   $("mailmsg").textContent="Opening your mail app… if nothing opens, use the .eml download or Copy instead.";
   location.href=mailtoUrl(a)};
-$("maileml").onclick=()=>{if(!last)return;const a=mailAddr(false);if(a==null)return;
+$("maileml").onclick=()=>{if(!ensureResults())return;const a=mailAddr(false);if(a==null)return;
   download(new Blob([buildEml(a)],{type:"message/rfc822"}),`merch-summary_${last.months[0]}_${last.months[last.months.length-1]}.eml`);
   $("mailmsg").textContent="Downloaded. Open the .eml file; it opens as an unsent draft in Outlook / Mail. Check the recipient, then press Send."};
-$("mailcopy").onclick=async()=>{if(!last)return;
+$("mailcopy").onclick=async()=>{if(!ensureResults())return;
   const html=emailHtml(),text=emailText();
   try{await navigator.clipboard.write([new ClipboardItem({"text/html":new Blob([html],{type:"text/html"}),"text/plain":new Blob([text],{type:"text/plain"})})]);
     $("mailmsg").textContent="Copied. Paste it into the body of a new email."}
